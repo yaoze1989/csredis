@@ -15,19 +15,40 @@ namespace CSRedis
     public partial class CSRedisClient : IDisposable
     {
         /// <summary>
-        /// 按 key 规则分区存储
+        /// 所有的主节点，key：ip:port/db，value：连接池
         /// </summary>
         public ConcurrentDictionary<string, RedisClientPool> Nodes { get; } = new ConcurrentDictionary<string, RedisClientPool>();
+        /// <summary>
+        /// 用于生成节点顺序的自增
+        /// </summary>
         private int NodesIndexIncrement = -1;
+        /// <summary>
+        /// 节点的顺序，key:自增，value:ip:port，  跟 NodesKey 的kv刚好相反
+        /// </summary>
         public ConcurrentDictionary<int, string> NodesIndex { get; } = new ConcurrentDictionary<int, string>();
+        /// <summary>
+        /// 节点的顺序，key: ip:port   value:自增，  跟 NodesIndex 的kv刚好相反
+        /// </summary>
         private ConcurrentDictionary<string, int> NodesKey { get; } = new ConcurrentDictionary<string, int>();
+        /// <summary>
+        /// 分区规则，根据缓存key获取节点
+        /// </summary>
         internal Func<string, string> NodeRuleRaw;
+        /// <summary>
+        /// 外部传递的按key分区规则
+        /// </summary>
         internal Func<string, string> NodeRuleExternal;
+        /// <summary>
+        /// 如果是哨兵模式，哨兵管理类
+        /// </summary>
         internal RedisSentinelManager SentinelManager;
         internal string SentinelMasterName;
         internal string SentinelMasterValue;
         internal bool IsMultiNode => Nodes.Count > 1 && SentinelManager == null;
         private object NodesLock = new object();
+        /// <summary>
+        /// 记录slot在那个节点上
+        /// </summary>
         public ConcurrentDictionary<ushort, ushort> SlotCache = new ConcurrentDictionary<ushort, ushort>();
 
         private Func<JsonSerializerSettings> JsonSerializerSettings = () =>
@@ -463,6 +484,17 @@ namespace CSRedis
             }
             return ing;
         }
+
+        /// <summary>
+        /// 执行Redis操作
+        /// </summary>
+        /// <typeparam name="T"></typeparam>
+        /// <param name="pool"></param>
+        /// <param name="handler"></param>
+        /// <param name="jump"></param>
+        /// <param name="errtimes"></param>
+        /// <returns></returns>
+        /// <exception cref="Exception"></exception>
         T GetAndExecute<T>(RedisClientPool pool, Func<Object<RedisClient>, T> handler, int jump = 100, int errtimes = 0)
         {
             Object<RedisClient> obj = null;
@@ -470,6 +502,7 @@ namespace CSRedis
             var redirect = ParseClusterRedirect(null);
             try
             {
+                //从池中获取一个RedisClient对象
                 obj = pool.Get();
                 while (true)
                 { //因网络出错重试，默认1次
@@ -533,13 +566,22 @@ namespace CSRedis
             if (redirect == null)
                 return GetAndExecute(pool, handler, jump - 1, errtimes);
 
+            //如果是cluster模式且可以重定向
             var redirectHander = redirect.Value.isMoved ? handler : redirectObj =>
             {
                 redirectObj.Value.Call("ASKING");
                 return handler(redirectObj);
             };
+            //使用新的连接池再次执行
             return GetAndExecute<T>(GetRedirectPool(redirect.Value, pool), redirectHander, jump - 1);
         }
+
+        /// <summary>
+        /// 将节点的连接缓存
+        /// </summary>
+        /// <param name="nodeKey"></param>
+        /// <param name="pool"></param>
+        /// <returns></returns>
         bool TryAddNode(string nodeKey, RedisClientPool pool)
         {
             if (Nodes.TryAdd(nodeKey, pool))
@@ -551,6 +593,14 @@ namespace CSRedis
             }
             return false;
         }
+
+        /// <summary>
+        /// 根据节点获取连接池，如果是moved，缓存slot位置
+        /// </summary>
+        /// <param name="redirect"></param>
+        /// <param name="pool"></param>
+        /// <returns></returns>
+        /// <exception cref="Exception"></exception>
         RedisClientPool GetRedirectPool((bool isMoved, bool isAsk, ushort slot, string endpoint) redirect, RedisClientPool pool)
         {
             if (redirect.endpoint.StartsWith("127.0.0.1"))
@@ -584,6 +634,12 @@ namespace CSRedis
             }
             return movedPool;
         }
+
+        /// <summary>
+        /// 处理redis返回的moved以及ask转向
+        /// </summary>
+        /// <param name="ex"></param>
+        /// <returns></returns>
         (bool isMoved, bool isAsk, ushort slot, string endpoint)? ParseClusterRedirect(Exception ex)
         {
             if (ex == null) return null;
@@ -849,6 +905,12 @@ namespace CSRedis
             0xef1f,0xff3e,0xcf5d,0xdf7c,0xaf9b,0xbfba,0x8fd9,0x9ff8,
             0x6e17,0x7e36,0x4e55,0x5e74,0x2e93,0x3eb2,0x0ed1,0x1ef0
         };
+
+        /// <summary>
+        /// 计算key所在的slot
+        /// </summary>
+        /// <param name="key"></param>
+        /// <returns></returns>
         public static ushort GetClusterSlot(string key)
         {
             //HASH_SLOT = CRC16(key) mod 16384
