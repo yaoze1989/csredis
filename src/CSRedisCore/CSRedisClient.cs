@@ -361,17 +361,35 @@ namespace CSRedis
                         connStr = $"{SentinelMasterValue}{connStr}";
                 }
 
-                var pool = new RedisClientPool(connStr, client => { });
-                var nodeKey = SentinelMasterName ?? pool.Key;
-                if (Nodes.ContainsKey(nodeKey)) throw new Exception($"Node: {nodeKey} 重复，请检查");
-                if (this.TryAddNode(nodeKey, pool) == false)
+
+                try
                 {
-                    pool.Dispose();
-                    pool = null;
-                    throw new Exception($"Node: {nodeKey} 无法添加");
+                    var pool = new RedisClientPool(connStr, client => { });
+                    //如果是cluster模式，不需要缓存节点，后续通过 MOVED/ASK 获取
+                    if (pool._policy._testCluster)
+                    {
+                        firstPool = pool;
+                        break;
+                    }
+                    var nodeKey = SentinelMasterName ?? pool.Key;
+                    if (Nodes.ContainsKey(nodeKey)) throw new Exception($"Node: {nodeKey} 重复，请检查");
+                    if (this.TryAddNode(nodeKey, pool) == false)
+                    {
+                        pool.Dispose();
+                        pool = null;
+                        throw new Exception($"Node: {nodeKey} 无法添加");
+                    }
+                    if (firstPool == null) firstPool = pool;
                 }
-                if (firstPool == null) firstPool = pool;
+                catch (Exception ex)
+                {
+                    TestTrace.WriteLine($"Redis ConnectionString \"{connectionString}\" Error: {ex.Message}", ConsoleColor.Red);
+                    continue;
+                }
             }
+
+            if (firstPool == null) throw new Exception("Redis ConnectionString 无法连接");
+
             this.NodesServerManager = new NodesServerManagerProvider(this);
             if (firstPool._policy._testCluster)
             {
@@ -419,6 +437,10 @@ namespace CSRedis
                     }
                 }
                 catch { }
+            }
+            else if (Nodes.Count == 0)
+            {
+                throw new Exception("Redis ConnectionString 无法连接");
             }
         }
 
