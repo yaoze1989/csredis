@@ -67,5 +67,10 @@ namespace CSRedis.Internal.ObjectPool
         {
 
         }
+
+        public void OnCheckAvailableFail(int retryCount)
+        {
+
+        }
     }
 }

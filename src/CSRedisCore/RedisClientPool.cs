@@ -112,17 +112,20 @@ namespace CSRedis
         public bool IsAutoDisposeWithSystem { get; set; } = true;
         public int CheckAvailableInterval { get; set; } = 2;
 
+        public Action<int> OnCheckAvailableFailAction { get; set; }
+
         internal string BuildConnectionString(string endpoint)
         {
             return $"{endpoint}{(string.IsNullOrEmpty(_user) ? "" : $"user={_user}")},password={_password},defaultDatabase={_database},poolsize={PoolSize}," +
                 $"connectTimeout={_connectTimeout},syncTimeout={_syncTimeout},idletimeout={(int)IdleTimeout.TotalMilliseconds}," +
-                $"preheat=false,ssl={(_ssl ? "true" : "false")},tryit={_tryit},name={_clientname},prefix={Prefix}," + 
+                $"preheat=false,ssl={(_ssl ? "true" : "false")},tryit={_tryit},name={_clientname},prefix={Prefix}," +
                 $"autodispose={(IsAutoDisposeWithSystem ? "true" : "false")},asyncpipeline={(_asyncPipeline ? "true" : "false")}";
         }
 
         internal void SetHost(string host)
         {
-            if (string.IsNullOrEmpty(host?.Trim())) {
+            if (string.IsNullOrEmpty(host?.Trim()))
+            {
                 _ip = "127.0.0.1";
                 _port = 6379;
                 return;
@@ -341,6 +344,21 @@ namespace CSRedis
         }
         public void OnUnavailable()
         {
+        }
+
+        public void OnCheckAvailableFail(int retryCount)
+        {
+            if (OnCheckAvailableFailAction != null)
+            {
+                try
+                {
+                    OnCheckAvailableFailAction(retryCount);
+                }
+                catch
+                {
+                    TestTrace.WriteLine("RedisClientPoolPolicy.OnCheckAvailableFail 执行失败", ConsoleColor.Red);
+                }
+            }
         }
 
         public static void PrevReheatConnectionPool(ObjectPool<RedisClient> pool, int minPoolSize)

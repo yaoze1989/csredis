@@ -98,6 +98,8 @@ namespace CSRedis.Internal.ObjectPool
         /// <param name="interval"></param>
         private void CheckAvailable(int interval)
         {
+            var retryCount = 0;
+
             new Thread(() =>
             {
                 if (UnavailableException != null)
@@ -137,6 +139,9 @@ namespace CSRedis.Internal.ObjectPool
                     {
                         TestTrace.WriteLine($"【{Policy.Name}】Next recovery time: {DateTime.Now.AddSeconds(interval)} ({ex.Message})", ConsoleColor.DarkYellow);
                     }
+
+                    retryCount++;
+                    Policy.OnCheckAvailableFail(retryCount);
                 }
 
                 RestoreToAvailable();

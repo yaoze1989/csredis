@@ -98,5 +98,11 @@ namespace CSRedis.Internal.ObjectPool
         /// 事件：不可用时触发
         /// </summary>
         void OnUnavailable();
+
+        /// <summary>
+        /// 事件：校验可用失败时触发
+        /// </summary>
+        /// <param name="retryCount"></param>
+        void OnCheckAvailableFail(int retryCount);
     }
 }
