@@ -98,9 +98,12 @@ namespace CSRedis.Internal.IO
         {
             if (isDisposed) return;
             isDisposed = true;
-            try { _socket.Shutdown(SocketShutdown.Both); } catch { }
-            try { _socket.Close(); } catch { }
-            try { _socket.Dispose(); } catch { }
+            if (_socket != null)
+            {
+                try { _socket.Shutdown(SocketShutdown.Both); } catch { }
+                try { _socket.Close(); } catch { }
+                try { _socket.Dispose(); } catch { }
+            }
         }
 
         void InitSocket(EndPoint endpoint)

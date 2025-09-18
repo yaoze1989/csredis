@@ -16,7 +16,7 @@ namespace CSRedis
     public class RedisClientPool : ObjectPool<RedisClient>
     {
 
-        public RedisClientPool(string connectionString, Action<RedisClient> onConnected) : base(null)
+        public RedisClientPool(string connectionString, Action<RedisClient> onConnected, Action<int> onCheckAvailableFail) : base(null)
         {
             _policy = new RedisClientPoolPolicy
             {
@@ -46,6 +46,7 @@ namespace CSRedis
                 if (_policy._database > 0) rc.Select(_policy._database);
                 onConnected(s as RedisClient);
             };
+            _policy.OnCheckAvailableFailAction = onCheckAvailableFail;
             this.Policy = _policy;
             _policy.ConnectionString = connectionString;
         }

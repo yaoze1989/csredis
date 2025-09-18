@@ -233,7 +233,7 @@ namespace CSRedis
         /// 创建redis访问类(支持单机或集群)
         /// </summary>
         /// <param name="connectionString">127.0.0.1[:6379],password=123456,defaultDatabase=13,poolsize=50,ssl=false,writeBuffer=10240,prefix=key前辍</param>
-        public CSRedisClient(string connectionString) : this(null, new string[0], false, null, connectionString) { }
+        public CSRedisClient(string connectionString) : this(null, new string[0], false, null, null, connectionString) { }
 
         /// <summary>
         /// 创建redis哨兵访问类(Redis Sentinel)
@@ -241,7 +241,7 @@ namespace CSRedis
         /// <param name="connectionString">mymaster,password=123456,poolsize=50,connectTimeout=200,ssl=false</param>
         /// <param name="sentinels">哨兵节点，如：ip1:26379、ip2:26379</param>
         /// <param name="readOnly">false: 只获取master节点进行读写操作<para></para>true: 只获取可用slave节点进行只读操作</param>
-        public CSRedisClient(string connectionString, string[] sentinels, bool readOnly = false) : this(null, sentinels, readOnly, null, connectionString) { }
+        public CSRedisClient(string connectionString, string[] sentinels, bool readOnly = false) : this(null, sentinels, readOnly, null, null, connectionString) { }
 
         /// <summary>
         /// 创建redis哨兵访问类(Redis Sentinel) <see cref="CSRedisClient"/> 
@@ -250,16 +250,23 @@ namespace CSRedis
         /// <param name="sentinels">哨兵节点，如：ip1:26379、ip2:26379</param>
         /// <param name="readOnly">false: 只获取master节点进行读写操作<para></para>true: 只获取可用slave节点进行只读操作</param>
         /// <param name="convert">哨兵主机转换规则</param>
-        public CSRedisClient(string connectionString, string[] sentinels, bool readOnly, SentinelMasterConverter convert) : this(null, sentinels, readOnly, convert, connectionString) { }
+        public CSRedisClient(string connectionString, string[] sentinels, bool readOnly, SentinelMasterConverter convert) : this(null, sentinels, readOnly, convert, null, connectionString) { }
 
         /// <summary>
         /// 创建redis分区访问类，通过 KeyRule 对 key 进行分区，连接对应的 connectionString
         /// </summary>
         /// <param name="NodeRule">按key分区规则，返回值格式：127.0.0.1:6379/13，默认方案(null)：取key哈希与节点数取模</param>
         /// <param name="connectionStrings">127.0.0.1[:6379],password=123456,defaultDatabase=13,poolsize=50,ssl=false,writeBuffer=10240,prefix=key前辍</param>
-        public CSRedisClient(Func<string, string> NodeRule, params string[] connectionStrings) : this(NodeRule, null, false, null, connectionStrings) { }
+        public CSRedisClient(Func<string, string> NodeRule, params string[] connectionStrings) : this(NodeRule, null, false, null, null, connectionStrings) { }
 
-        protected CSRedisClient(Func<string, string> NodeRule, string[] sentinels, bool readOnly, SentinelMasterConverter convert = null, params string[] connectionStrings)
+        /// <summary>
+        /// 创建redis分区访问类，通过 KeyRule 对 key 进行分区，连接对应的 connectionString
+        /// </summary>
+        /// <param name="onCheckAvailableFail"></param>
+        /// <param name="connectionStrings">127.0.0.1[:6379],password=123456,defaultDatabase=13,poolsize=50,ssl=false,writeBuffer=10240,prefix=key前辍</param>
+        public CSRedisClient(Action<int> onCheckAvailableFail = null, params string[] connectionStrings) : this(null, null, false, null, onCheckAvailableFail, connectionStrings) { }
+
+        protected CSRedisClient(Func<string, string> NodeRule, string[] sentinels, bool readOnly, SentinelMasterConverter convert = null, Action<int> onCheckAvailableFail = null, params string[] connectionStrings)
         {
             if (connectionStrings == null || !connectionStrings.Any()) throw new Exception("Redis ConnectionString 未设置");
             var tmppoolPolicy = new RedisClientPoolPolicy();
@@ -343,7 +350,12 @@ namespace CSRedis
 
                 try
                 {
-                    var pool = new RedisClientPool(connStr, client => { });
+                    var pool = new RedisClientPool(connStr, client => { }, onCheckAvailableFail);
+                    //如果当前配置不可用，尝试下一个
+                    if (pool.IsAvailable == false)
+                    {
+                        continue;
+                    }
                     //如果是cluster模式，不需要缓存节点，后续通过 MOVED/ASK 获取
                     if (pool._policy._testCluster)
                     {
@@ -588,7 +600,7 @@ namespace CSRedis
                     if (Nodes.TryGetValue(nodeKey, out movedPool) == false)
                     {
                         var connectionString = pool._policy.BuildConnectionString(redirect.endpoint);
-                        movedPool = new RedisClientPool(connectionString, client => { });
+                        movedPool = new RedisClientPool(connectionString, client => { }, pool.Policy.OnCheckAvailableFail);
                         if (this.TryAddNode(nodeKey, movedPool) == false)
                         {
                             movedPool.Dispose();
