@@ -354,6 +354,7 @@ namespace CSRedis
                     //如果当前配置不可用，尝试下一个
                     if (pool.IsAvailable == false)
                     {
+                        pool.Dispose();
                         continue;
                     }
                     //如果是cluster模式，不需要缓存节点，后续通过 MOVED/ASK 获取
@@ -428,6 +429,10 @@ namespace CSRedis
                     }
                 }
                 catch { }
+                finally
+                {
+                    firstPool.Dispose();
+                }
             }
             else if (Nodes.Count == 0)
             {
